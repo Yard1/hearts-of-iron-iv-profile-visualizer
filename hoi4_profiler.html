@@ -75,7 +75,7 @@ main{flex:1;position:relative;min-height:0}
 .chv.o{transform:rotate(90deg)}
 .chv.n{visibility:hidden}
 .nm{user-select:text;white-space:pre}
-.sub{color:var(--mut);margin-left:8px;overflow:hidden;text-overflow:ellipsis}
+.sub{color:color-mix(in srgb,var(--ink) 78%,#0000);margin-left:8px;overflow:hidden;text-overflow:ellipsis}
 .nm.e{font-style:italic;color:var(--mut)}
 mark{background:var(--mark);color:inherit;border-radius:2px}
 
@@ -143,7 +143,7 @@ body.over::after{content:"";position:fixed;inset:6px;border:2px dashed var(--acc
    Nodes are stored in file order: the children of i start at i+1, and the next sibling of i is end[i]. */
 function parserSource() {
   const CHUNK = 1 << 22, MAX_TOKEN = 1 << 15;
-  const DUR = 0, ENTRY = 1, START = 2, TYPE = 3, MS = 4;
+  const DUR = 0, ENTRY = 1, START = 2, TYPE = 3, MS = 4, THREADS = 5;
   const ws = c => c === 32 || c === 10 || c === 13 || c === 9;
   const bigger = (a, len) => { const b = new a.constructor(len); b.set(a); return b; };
 
@@ -201,7 +201,7 @@ function parserSource() {
     let cap = Math.max(1024, Math.ceil((to - from) / 120)), n = 0, cur = -1, odd = false;
     let name = new Uint32Array(cap), parent = new Int32Array(cap), end = new Uint32Array(cap),
         dur = new Float64Array(cap), calls = new Float64Array(cap), start = null;
-    const names = interner(), closes = [], attrs = [];
+    const names = interner(), closes = [], attrs = [], threadCount = [];
 
     function push(b, s, e) {
       if (n === cap) {
@@ -218,11 +218,12 @@ function parserSource() {
 
     function attr(b, s, e, v) {
       const c = b[s], len = e - s;
-      const key = len === 8 && c === 100 ? DUR : len === 5 && c === 101 ? ENTRY : len === 5 && c === 115 ? START : len === 4 && c === 116 ? TYPE : len === 14 && c === 100 ? MS : -1;
+      const key = len === 8 && c === 100 ? DUR : len === 5 && c === 101 ? ENTRY : len === 5 && c === 115 ? START : len === 4 && c === 116 ? TYPE : len === 14 && c === 100 ? MS : len === 11 && c === 110 ? THREADS : -1;
       if (key < 0) return;
       if (cur < 0) attrs.push(closes.length, key, v);
       else if (key === DUR) dur[cur] = v;
       else if (key === ENTRY) calls[cur] = v;
+      else if (key === THREADS) threadCount.push([cur, v]);
       else if (key === START && v) (start || (start = new Float64Array(cap)))[cur] = v;
     }
 
@@ -302,7 +303,7 @@ function parserSource() {
     if (odd || (have && !last)) return null;
     const open = [];
     for (; cur >= 0; cur = parent[cur]) open.push(cur);
-    return {n, name, parent, end, dur, calls, start, closes, attrs, open: open.reverse(), ...names.result()};
+    return {n, name, parent, end, dur, calls, start, closes, attrs, threadCount, open: open.reverse(), ...names.result()};
   }
 
   function merge(parts) {
@@ -311,7 +312,7 @@ function parserSource() {
     if (!n) throw new Error('empty');
     const name = new Uint32Array(n), parent = new Int32Array(n), end = new Uint32Array(n), dur = new Float64Array(n), calls = new Float64Array(n);
     const start = parts.some(p => p.start || p.attrs.some((k, j) => j % 3 === 1 && k === START)) ? new Float64Array(n) : null;
-    const names = interner(), meta = [0, 0, 0, 0, 0];
+    const names = interner(), meta = [0, 0, 0, 0, 0], threadCount = [];
     for (const p of parts) {
       const ids = new Uint32Array(p.nn), at = k => base[base.length - 1 - k] ?? -1;
       for (let i = 0; i < p.nn; i++) ids[i] = names.add(p.bytes, p.off[i], p.off[i + 1] - 1);
@@ -321,19 +322,20 @@ function parserSource() {
       }
       dur.set(p.dur.subarray(0, p.n), o); calls.set(p.calls.subarray(0, p.n), o);
       if (p.start) start.set(p.start.subarray(0, p.n), o);
+      for (const [i, v] of p.threadCount) threadCount.push([i + o, v]);
       for (let j = 0; j < p.attrs.length; j += 3) {
         const i = at(p.attrs[j]), key = p.attrs[j + 1], v = p.attrs[j + 2];
-        if (i < 0) meta[key] = v; else if (key === DUR) dur[i] = v; else if (key === ENTRY) calls[i] = v; else if (key === START) start[i] = v;
+        if (i < 0) meta[key] = v; else if (key === DUR) dur[i] = v; else if (key === ENTRY) calls[i] = v; else if (key === START) start[i] = v; else if (key === THREADS) threadCount.push([i, v]);
       }
       for (const c of p.closes) { const i = base.pop(); if (i !== undefined) end[i] = o + c; }
       for (const i of p.open) base.push(o + i);
       o += p.n;
     }
     for (const i of base) end[i] = n;
-    return {n, name, parent, end, dur, calls, start, meta, ...names.result()};
+    return {n, name, parent, end, dur, calls, start, meta, threadCount, ...names.result()};
   }
 
-  function finish({n, name, parent, end, dur, calls, start, meta, nn, used, bytes, off}) {
+  function finish({n, name, parent, end, dur, calls, start, meta, threadCount, nn, used, bytes, off}) {
     const dec = new TextDecoder();
     let names = dec.decode(bytes.subarray(0, Math.max(0, used - 1))).split('\0');
     if (names.length !== nn) names = Array.from({length: nn}, (_, i) => dec.decode(bytes.subarray(off[i], off[i + 1] - 1)));
@@ -381,7 +383,7 @@ function parserSource() {
     // The duration in ms is cut to whole milliseconds, so use the exact power of ten if it fits (10000 per ms on Windows)
     const total = meta[DUR] || top || 1, ms = meta[MS], exact = ms ? 10 ** Math.floor(Math.log10(total / ms) + 1e-9) : 1e4;
     const perMs = !ms || total / (ms + 1) < exact ? exact : total / ms;
-    return {type: meta[TYPE], total, us: 1000 / perMs, threads, n, names, name, parent, end, depth, dur, calls, start, self,
+    return {type: meta[TYPE], total, us: 1000 / perMs, threads, threadCount, n, names, name, parent, end, depth, dur, calls, start, self,
       over, links, deep, rootOf, maxDepth, sorted, aDur, aSelf, aCalls, aNum};
   }
 
@@ -415,7 +417,7 @@ const PAL = {
 let D = null, view = 'tree', terms = [], hit = null, hits = 0, sel = -1, revealed = -1, ver = 0, pal, ink, back, muted, band, grid1, indent = 10;
 const T = {open: null, openF: null, flags: null, vis: null, n: 0, key: 'dur', dir: -1, zoom: 1, top: 0, keys: null, pend: null};
 const L = {open: new Map(), vis: null, n: 0, key: 'self', dir: -1, top: 0, max: 1};
-const F = {x0: 0, x1: 1, tops: [], stub: new Map(), graft: new Map(), over: new Map(), lanes: null, rows: 1, span: null, top: 0, min: 1e-12, thread: new Set()};
+const F = {x0: 0, x1: 1, tops: [], stub: new Map(), graft: new Map(), over: new Map(), count: new Map(), lanes: null, rows: 1, span: null, top: 0, min: 1e-12, thread: new Set()};
 
 const isLeaf = i => D.end[i] === i + 1;
 const linkOf = i => isLeaf(i) && D.parent[i] >= 0 ? D.rootOf[D.name[i]] : -1;
@@ -650,7 +652,7 @@ function fillTree(r, i) {
   r.lab.style.paddingLeft = x + 2 + 'px';
   r.chv.setAttribute('class', leaf && !link ? 'chv n' : link ? 'chv l' : open ? 'chv o' : 'chv');
   r.chv.firstChild.setAttribute('d', link ? 'M5 11L11 5M6 5h5v5' : 'M6 3.5L10.5 8 6 12.5');
-  setName(r.nm, D.name[i]); r.sub.textContent = '';
+  setName(r.nm, D.name[i]); r.sub.textContent = threadNote(i, ' threads');
   setCells(r, D.dur[i], D.self[i], D.calls[i]);
   r.classList.toggle('on', i === sel);
   r.setAttribute('aria-level', d + 1);
@@ -782,10 +784,15 @@ function heads() {
 const flame = $('flame'), cv = flame.querySelector('canvas'), cx = cv.getContext('2d');
 let R = {n: 0, x: new Float64Array(4096), w: new Float64Array(4096), a: new Float64Array(4096), b: new Float64Array(4096), row: new Int32Array(4096), id: new Int32Array(4096)};
 let flW = 0, flH = 0, anim = 0;
+// How many threads a section ran on, and how many were busy on average if its children add up to more than its own time
+function threadNote(i, unit) {
+  const c = F.count.get(i), x = childSum(i) / D.dur[i];
+  return !c || c < 2 ? '' : num(c) + unit + (x >= 1.05 && x < Infinity ? ` · ${x.toFixed(1)}×` : '');
+}
 const childSum = i => F.over.get(i) ?? D.dur[i] - D.self[i];
 
 function setupFlame() {
-  Object.assign(F, {x0: 0, x1: 1, tops: [], stub: new Map(), graft: new Map(), over: new Map(D.over), lanes: null, rows: 1, span: null, top: 0, min: 1e-12, thread: new Set(D.threads)});
+  Object.assign(F, {x0: 0, x1: 1, tops: [], stub: new Map(), graft: new Map(), over: new Map(D.over), count: new Map(D.threadCount), lanes: null, rows: 1, span: null, top: 0, min: 1e-12, thread: new Set(D.threads)});
   flame.scrollTop = 0;
   const roots = [];
   for (let i = 0; i < D.n; i = D.end[i]) roots.push(i);
@@ -966,7 +973,8 @@ function tipAt(e, j) {
     tip.i = i; tip.textContent = ''; tip.hidden = false;
     const b = document.createElement('b'), dl = document.createElement('dl');
     b.textContent = label(D.name[i]);
-    for (const [k, v] of [['Time', `${time(D.dur[i])} · ${pct(D.dur[i])}%`], ['Self', time(D.self[i])], ['Calls', num(D.calls[i])], ['Avg', D.calls[i] ? time(D.dur[i] / D.calls[i]) : '–']]) {
+    const threads = threadNote(i, ''), at = F.lanes && !F.thread.has(i) ? ((startOf(i) - F.span[0]) * D.us / 1000).toFixed(4) + ' ms' : '';
+    for (const [k, v] of [['Time', `${time(D.dur[i])} · ${pct(D.dur[i])}%`], ...at ? [['Start', at]] : [], ...threads ? [['Threads', threads]] : [], ['Self', time(D.self[i])], ['Calls', num(D.calls[i])], ['Avg', D.calls[i] ? time(D.dur[i] / D.calls[i]) : '–']]) {
       const t = document.createElement('dt'), d = document.createElement('dd');
       t.textContent = k; d.textContent = v; dl.append(t, d);
     }
