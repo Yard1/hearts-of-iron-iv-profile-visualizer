@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HOI4 Profiler</title>
+<meta name="description" content="Viewer for profiler.log files written by the Hearts of Iron IV profile console command. Drop a file to browse script timings as an expandable tree, a flame graph or a ranked list of scripts, with search, sorting and zoom. Files are read in the browser and never uploaded.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%2389b4e8' d='M1 2h14v3H1z'/%3E%3Cpath fill='%23e6b877' d='M3 6.5h10v3H3z'/%3E%3Cpath fill='%23d98fd0' d='M5 11h5v3H5z'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#17181b);--ink:light-dark(#1b1c1f,#f5f5f7);--mut:light-dark(#6a6d75,#9a9da6);
+  --line:light-dark(#e3e4e8,#2d2f35);--hov:light-dark(#f2f3f6,#212329);--sel:light-dark(#dfe9fb,#25334d);
+  --acc:light-dark(#1d5fd0,#7fb0ff);--mark:light-dark(#ffe066,#7a6200);--ind:10px}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0 9px;height:28px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+button:hover{background:var(--hov)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+header{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--line);flex:none}
+#open{min-width:0;flex:0 1 auto}
+#file{overflow:hidden;text-overflow:ellipsis}
+#dur{color:var(--mut)}
+nav{display:flex;gap:2px;margin-left:6px}
+nav button{color:var(--mut)}
+nav button[aria-selected=true]{color:var(--ink);background:var(--hov);font-weight:600}
+.sp{flex:1}
+.ico{padding:0 6px;color:var(--mut)}
+#zoom{color:var(--acc);font-variant-numeric:tabular-nums}
+#find{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:6px;color:var(--mut);width:260px;flex:0 1 260px;min-width:90px}
+#find:focus-within{border-color:var(--acc)}
+#q{flex:1;min-width:0;border:0;background:none;outline:0;color:var(--ink);padding:0}
+#q::-webkit-search-cancel-button{display:none}
+#hits{font-variant-numeric:tabular-nums}
+
+main{flex:1;position:relative;min-height:0}
+.scr{position:absolute;inset:0;overflow-y:scroll;overflow-x:hidden;display:grid;grid-template-columns:minmax(0,1fr);align-items:start;overscroll-behavior:none;outline:0}
+.stick{grid-area:1/1;position:sticky;top:0;overflow:hidden}
+.pad{grid-area:1/1;width:1px}
+.row,.head{display:flex;padding:0 8px;height:22px;line-height:22px}
+.head{height:26px;line-height:26px;color:var(--mut);border-bottom:1px solid var(--line);position:relative;z-index:3;background:var(--bg)}
+.head button{height:100%;padding:0;border-radius:0;display:block}
+.head button:hover{background:none;color:var(--ink)}
+.head [aria-sort]{color:var(--ink);font-weight:600}
+.head [aria-sort=descending]::after{content:" ▾"}
+.head [aria-sort=ascending]::after{content:" ▴"}
+.head .trk{text-align:left}
+.trk{flex:1;min-width:0;position:relative;overflow:hidden;white-space:nowrap}
+.c{flex:none;width:76px;text-align:right;font-variant-numeric:tabular-nums;font-weight:400;white-space:nowrap}
+.c.p{width:58px}
+.c.k{width:88px}
+.body{position:absolute;inset:26px 0 0;overflow:hidden}
+.row{position:absolute;left:0;right:0;top:0;cursor:default}
+.row:hover{background:var(--hov)}
+.row.on{background:var(--sel)}
+.row.lo .c{color:var(--mut)}
+.pins{position:absolute;inset:0 0 auto;z-index:2;background:var(--bg)}
+.pins:not(:empty){box-shadow:0 1px 0 var(--line),0 3px 6px #0000000f}
+.gd{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(90deg,
+  var(--c0) 0 2px,#0000 2px var(--ind),var(--c1) var(--ind) calc(var(--ind) + 2px),#0000 calc(var(--ind) + 2px) calc(var(--ind)*2),
+  var(--c2) calc(var(--ind)*2) calc(var(--ind)*2 + 2px),#0000 calc(var(--ind)*2 + 2px) calc(var(--ind)*3),var(--c3) calc(var(--ind)*3) calc(var(--ind)*3 + 2px),#0000 calc(var(--ind)*3 + 2px) calc(var(--ind)*4),
+  var(--c4) calc(var(--ind)*4) calc(var(--ind)*4 + 2px),#0000 calc(var(--ind)*4 + 2px) calc(var(--ind)*5),var(--c5) calc(var(--ind)*5) calc(var(--ind)*5 + 2px),#0000 calc(var(--ind)*5 + 2px) calc(var(--ind)*6),
+  var(--c6) calc(var(--ind)*6) calc(var(--ind)*6 + 2px),#0000 calc(var(--ind)*6 + 2px) calc(var(--ind)*7),var(--c7) calc(var(--ind)*7) calc(var(--ind)*7 + 2px),#0000 calc(var(--ind)*7 + 2px) calc(var(--ind)*8),
+  var(--c8) calc(var(--ind)*8) calc(var(--ind)*8 + 2px),#0000 calc(var(--ind)*8 + 2px) calc(var(--ind)*9),var(--c9) calc(var(--ind)*9) calc(var(--ind)*9 + 2px),#0000 calc(var(--ind)*9 + 2px) calc(var(--ind)*10))}
+.bar{position:absolute;top:1px;bottom:1px;border-radius:0 3px 3px 0}
+.bar.cut{border-radius:0}
+.lab{position:relative;display:flex;align-items:center;height:22px}
+.chv{width:14px;height:14px;stroke-width:1.8;margin:0 1px;opacity:.65}
+.chv.o{transform:rotate(90deg)}
+.chv.n{visibility:hidden}
+.nm{user-select:text;white-space:pre}
+.sub{color:var(--mut);margin-left:8px;overflow:hidden;text-overflow:ellipsis}
+.nm.e{font-style:italic;color:var(--mut)}
+mark{background:var(--mark);color:inherit;border-radius:2px}
+
+canvas{display:block;cursor:default}
+#hov{position:absolute;pointer-events:none;border:1.5px solid var(--ink);border-radius:2px;left:0;top:0}
+#tip{position:absolute;left:0;top:0;pointer-events:none;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 18px #0003;padding:7px 10px;max-width:min(460px,90%);z-index:5}
+#tip b{display:block;overflow-wrap:anywhere;margin-bottom:3px}
+#tip dl{display:grid;grid-template-columns:auto auto;gap:0 14px;margin:0;width:max-content;font-variant-numeric:tabular-nums}
+#tip dt{color:var(--mut)}#tip dd{margin:0;text-align:right}
+
+#drop{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;width:100%;height:100%;border-radius:0;font-size:20px;background:var(--bg);z-index:8}
+#drop:hover{background:var(--bg)}
+#drop span{display:grid;gap:3px;width:120px}
+#drop i{height:14px;border-radius:0 3px 3px 0}
+#prog{position:absolute;top:-1px;left:0;height:2px;width:100%;background:var(--acc);transform-origin:0 0;transform:scaleX(0);z-index:9}
+#msg{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:7px 14px;border-radius:8px;z-index:10}
+body.over::after{content:"";position:fixed;inset:6px;border:2px dashed var(--acc);border-radius:10px;pointer-events:none;z-index:20}
+
+@media(max-width:760px){.c{width:66px}.c.k{width:72px}.c.p,.c.a{display:none}#dur{display:none}#find{flex-basis:120px}}
+@media(max-width:560px){header{flex-wrap:wrap}#open{flex:1}#find{order:9;flex:1 0 100%}.sp{display:none}nav{margin:0}nav button{padding:0 7px}.tree-only{display:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <button id="open" title="Open"><svg viewBox="0 0 16 16"><path d="M1.5 12.5v-9h4l1.5 2h7.5v7z"/></svg><span id="file">Open</span><span id="dur"></span></button>
+  <nav role="tablist" hidden>
+    <button role="tab" data-v="tree">Tree</button><button role="tab" data-v="flame">Flame</button><button role="tab" data-v="list">List</button>
+  </nav>
+  <div class="sp"></div>
+  <button id="zoom" title="Reset zoom" hidden></button>
+  <button id="collapse" class="ico tree-only" title="Collapse all" hidden><svg viewBox="0 0 16 16"><path d="M4 2.5l4 3.5 4-3.5M4 13.5L8 10l4 3.5"/></svg></button>
+  <button id="expand" class="ico tree-only" title="Expand all" hidden><svg viewBox="0 0 16 16"><path d="M4 6l4-3.5L12 6M4 10l4 3.5 4-3.5"/></svg></button>
+  <label id="find" hidden><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input id="q" type="search" aria-label="Search" placeholder="Search" spellcheck="false" autocomplete="off"><output id="hits"></output></label>
+  <input id="pick" type="file" hidden>
+</header>
+<main>
+  <div id="grid" class="scr" tabindex="0" role="treegrid" hidden>
+    <div class="stick">
+      <div class="head" role="row">
+        <button class="trk" data-k="name">Name</button><button class="c" data-k="dur">Time</button><button class="c p" data-k="dur" data-alt>%</button><button class="c" data-k="self">Self</button><button class="c k" data-k="calls">Calls</button><button class="c a" data-k="avg">Avg</button>
+      </div>
+      <div class="body"><div class="pins"></div><div class="rows"></div></div>
+    </div>
+    <div class="pad"></div>
+  </div>
+  <div id="flame" class="scr" tabindex="0" hidden>
+    <div class="stick"><canvas></canvas><div id="hov" hidden></div></div>
+    <div class="pad"></div>
+  </div>
+  <div id="tip" hidden></div>
+  <button id="drop"><span></span>Drop profiler.log</button>
+  <div id="prog"></div>
+  <div id="msg" role="status" hidden></div>
+</main>
+
+<script>
+'use strict';
+
+/* ---------- Parser ----------
+   Runs in workers (or inline if workers are unavailable). Reads the file in chunks straight into typed
+   arrays, so size is not limited by JSON.parse or string length. The game's output is not always valid
+   JSON (raw control characters and quotes in names, cut-off files), so this is deliberately lenient.
+   Large files are split at line starts and parsed in parallel, then stitched together. A part that does not
+   end exactly between two tokens means a split was wrong, and the file is parsed in one piece instead.
+   Nodes are stored in file order: the children of i start at i+1, and the next sibling of i is end[i]. */
+function parserSource() {
+  const CHUNK = 1 << 22, MAX_TOKEN = 1 << 15;
+  const DUR = 0, ENTRY = 1, START = 2, TYPE = 3, MS = 4;
+  const ws = c => c === 32 || c === 10 || c === 13 || c === 9;
+  const bigger = (a, len) => { const b = new a.constructor(len); b.set(a); return b; };
+
+  // Numbers distinct names in order of appearance, working on raw bytes. Names are stored NUL-separated.
+  function interner() {
+    let tab = new Int32Array(1 << 16), mask = tab.length - 1, nn = 0, used = 0;
+    let bytes = new Uint8Array(1 << 20), off = new Uint32Array(1 << 15), hashes = new Int32Array(1 << 15);
+    return {
+      add(b, s, e) {
+        let h = 0x811c9dc5;
+        for (let i = s; i < e; i++) h = Math.imul(h ^ b[i], 16777619);
+        h ^= h >>> 15;
+        const len = e - s;
+        let slot = h & mask, id;
+        while ((id = tab[slot] - 1) >= 0) {
+          if (hashes[id] === h && off[id + 1] - off[id] === len + 1) {
+            let o = off[id], i = s;
+            while (i < e && bytes[o] === b[i]) { o++; i++; }
+            if (i === e) return id;
+          }
+          slot = (slot + 1) & mask;
+        }
+        if (used + len >= bytes.length) bytes = bigger(bytes, Math.max(bytes.length * 2, used + len + 1));
+        if (nn + 2 > off.length) { off = bigger(off, off.length * 2); hashes = bigger(hashes, off.length); }
+        for (let i = s; i < e; i++) bytes[used++] = b[i];
+        used++;
+        hashes[nn] = h; tab[slot] = ++nn; off[nn] = used;
+        if (nn * 2 > tab.length) {
+          tab = new Int32Array(tab.length * 2); mask = tab.length - 1;
+          for (let j = 0; j < nn; j++) { let k = hashes[j] & mask; while (tab[k]) k = (k + 1) & mask; tab[k] = j + 1; }
+        }
+        return nn - 1;
+      },
+      result: () => ({nn, used, bytes, off})
+    };
+  }
+
+  // Start of the first line from o on that begins a node or closes one
+  async function lineAt(file, o) {
+    if (o <= 0 || o >= file.size) return Math.max(0, Math.min(o, file.size));
+    const b = new Uint8Array(await file.slice(o, o + MAX_TOKEN).arrayBuffer());
+    for (let i = 0; i < b.length; i++) if (b[i] === 10) {
+      let j = i + 1;
+      while (b[j] === 32 || b[j] === 9) j++;
+      if (b[j] === 125 || (b[j] === 34 && b[j + 1] >= 48 && b[j + 1] <= 57)) return o + i + 1;
+    }
+    return -1;
+  }
+
+  // Parses one byte range. What belongs to nodes opened before it is recorded for merge(): parent -1-k is the
+  // node that is open at the start of the range after k of them were closed.
+  async function parsePart(file, from, to, progress) {
+    [from, to] = await Promise.all([lineAt(file, from), lineAt(file, to)]);
+    if (from < 0 || to < from) return null;
+    let cap = Math.max(1024, Math.ceil((to - from) / 120)), n = 0, cur = -1, odd = false;
+    let name = new Uint32Array(cap), parent = new Int32Array(cap), end = new Uint32Array(cap),
+        dur = new Float64Array(cap), calls = new Float64Array(cap), start = null;
+    const names = interner(), closes = [], attrs = [];
+
+    function push(b, s, e) {
+      if (n === cap) {
+        cap *= 2;
+        name = bigger(name, cap); parent = bigger(parent, cap); end = bigger(end, cap);
+        dur = bigger(dur, cap); calls = bigger(calls, cap); if (start) start = bigger(start, cap);
+      }
+      let q = s;
+      while (q < e && b[q] >= 48 && b[q] <= 57) q++;
+      if (q > s && b[q] === 95) s = q + 1;
+      name[n] = names.add(b, s, e); parent[n] = cur < 0 ? -1 - closes.length : cur; calls[n] = 1;
+      cur = n++;
+    }
+
+    function attr(b, s, e, v) {
+      const c = b[s], len = e - s;
+      const key = len === 8 && c === 100 ? DUR : len === 5 && c === 101 ? ENTRY : len === 5 && c === 115 ? START : len === 4 && c === 116 ? TYPE : len === 14 && c === 100 ? MS : -1;
+      if (key < 0) return;
+      if (cur < 0) attrs.push(closes.length, key, v);
+      else if (key === DUR) dur[cur] = v;
+      else if (key === ENTRY) calls[cur] = v;
+      else if (key === START && v) (start || (start = new Float64Array(cap)))[cur] = v;
+    }
+
+    // Consumes whole tokens and returns how far it got; the rest is retried with the next chunk.
+    function run(b, len, last) {
+      let p = 0;
+      scan: for (;;) {
+        let c = 0;
+        while (p < len && (c = b[p]) !== 34 && c !== 125 && c !== 123) p++;
+        if (p >= len) return len;
+        if (c === 125) {
+          if (cur < 0) closes.push(n);
+          else { end[cur] = n; cur = parent[cur]; if (cur < 0) cur = -1; }
+          p++; continue;
+        }
+        if (c === 123) { if (cur >= 0) push(b, p, p); else if (from) odd = true; p++; continue; }
+
+        const more = last ? len : p;
+        // Key: ends at the first quote that is followed by a colon
+        let e = p + 1, a;
+        for (;;) {
+          while (e < len && b[e] !== 34) e++;
+          a = e + 1;
+          while (a < len && ws(b[a])) a++;
+          if (e - p > MAX_TOKEN) { p++; continue scan; }
+          if (a >= len) return more;
+          if (b[a] === 58) break;
+          e++;
+        }
+        a++;
+        while (a < len && ws(b[a])) a++;
+        if (a >= len) return more;
+
+        c = b[a];
+        if (c === 123) { push(b, p + 1, e); p = a + 1; }
+        else if (c === 45 || (c >= 48 && c <= 57)) {
+          let i = c === 45 ? a + 1 : a, v = 0;
+          while (i < len && (c = b[i]) >= 48 && c <= 57) { v = v * 10 + c - 48; i++; }
+          if (i < len && (c === 46 || c === 101 || c === 69)) {
+            while (i < len && ((c = b[i]) === 46 || c === 43 || c === 45 || c === 101 || c === 69 || (c >= 48 && c <= 57))) i++;
+            let s = ''; for (let j = a; j < i; j++) s += String.fromCharCode(b[j]);
+            v = Math.abs(parseFloat(s)) || 0;
+          }
+          if (i >= len && !last) return p;
+          attr(b, p + 1, e, b[a] === 45 ? -v : v);
+          p = i;
+        } else if (c === 34) {
+          let i = a + 1;
+          for (;;) {
+            while (i < len && b[i] !== 34) i++;
+            let j = i + 1;
+            while (j < len && ws(b[j])) j++;
+            if (i - a > MAX_TOKEN) break;
+            if (j >= len) return more;
+            if (b[j] === 44 || b[j] === 125) break;
+            i++;
+          }
+          p = i + 1;
+        } else p = a;
+      }
+    }
+
+    const buf = new Uint8Array(Math.min(CHUNK, to - from) + MAX_TOKEN * 4), last = to >= file.size;
+    const read = o => o < to ? file.slice(o, Math.min(to, o + CHUNK)).arrayBuffer() : null;
+    let have = 0;
+    for (let pos = from, next = read(pos); next;) {
+      const chunk = new Uint8Array(await next);
+      if (!chunk.length) break;
+      pos += chunk.length;
+      next = read(pos);
+      buf.set(chunk, have);
+      const len = have + chunk.length, done = run(buf, len, last && pos >= to);
+      buf.copyWithin(0, done, len);
+      have = len - done;
+      progress((pos - from) / (to - from));
+    }
+    if (odd || (have && !last)) return null;
+    const open = [];
+    for (; cur >= 0; cur = parent[cur]) open.push(cur);
+    return {n, name, parent, end, dur, calls, start, closes, attrs, open: open.reverse(), ...names.result()};
+  }
+
+  function merge(parts) {
+    let n = 0, o = 0, base = [];
+    for (const p of parts) n += p.n;
+    if (!n) throw new Error('empty');
+    const name = new Uint32Array(n), parent = new Int32Array(n), end = new Uint32Array(n), dur = new Float64Array(n), calls = new Float64Array(n);
+    const start = parts.some(p => p.start || p.attrs.some((k, j) => j % 3 === 1 && k === START)) ? new Float64Array(n) : null;
+    const names = interner(), meta = [0, 0, 0, 0, 0];
+    for (const p of parts) {
+      const ids = new Uint32Array(p.nn), at = k => base[base.length - 1 - k] ?? -1;
+      for (let i = 0; i < p.nn; i++) ids[i] = names.add(p.bytes, p.off[i], p.off[i + 1] - 1);
+      for (let i = 0, j = o; i < p.n; i++, j++) {
+        const q = p.parent[i];
+        name[j] = ids[p.name[i]]; end[j] = p.end[i] + o; parent[j] = q >= 0 ? q + o : at(-1 - q);
+      }
+      dur.set(p.dur.subarray(0, p.n), o); calls.set(p.calls.subarray(0, p.n), o);
+      if (p.start) start.set(p.start.subarray(0, p.n), o);
+      for (let j = 0; j < p.attrs.length; j += 3) {
+        const i = at(p.attrs[j]), key = p.attrs[j + 1], v = p.attrs[j + 2];
+        if (i < 0) meta[key] = v; else if (key === DUR) dur[i] = v; else if (key === ENTRY) calls[i] = v; else if (key === START) start[i] = v;
+      }
+      for (const c of p.closes) { const i = base.pop(); if (i !== undefined) end[i] = o + c; }
+      for (const i of p.open) base.push(o + i);
+      o += p.n;
+    }
+    for (const i of base) end[i] = n;
+    return {n, name, parent, end, dur, calls, start, meta, ...names.result()};
+  }
+
+  function finish({n, name, parent, end, dur, calls, start, meta, nn, used, bytes, off}) {
+    const dec = new TextDecoder();
+    let names = dec.decode(bytes.subarray(0, Math.max(0, used - 1))).split('\0');
+    if (names.length !== nn) names = Array.from({length: nn}, (_, i) => dec.decode(bytes.subarray(off[i], off[i + 1] - 1)));
+    const special = /[\x00-\x1f\x7f\xa7\ufeff\\]/;
+    names = names.map(s => !special.test(s) ? s : s.replace(/[\x11\xa7]./gs, '')            // colour codes
+      .replace(/[\x00-\x1f\x7f\ufeff]/g, '').replace(/\\(["\\\/])/g, '$1'));
+
+    // A leaf named like a root is only a reference to that root's data
+    const rootOf = new Int32Array(nn).fill(-1);
+    for (let i = 0; i < n; i = end[i]) if (rootOf[name[i]] < 0) rootOf[name[i]] = i;
+
+    // Per-thread files (hourly, merge=0) wrap each root's children in main_thread / thread_N nodes. The game gives
+    // those the length of the whole capture; the time they were actually busy is the sum of their children.
+    const threads = [], isThread = names.map(s => /^(main_thread$|thread_)/.test(s));
+    for (let r = 0; r < n; r = end[r]) for (let i = r + 1, all = true; i < end[r]; i = end[i]) {
+      if (i === r + 1) for (let c = i; c < end[r] && all; c = end[c]) all = isThread[name[c]];
+      if (!all) break;
+      threads.push(i); dur[i] = 0;
+      for (let c = i + 1; c < end[i]; c = end[c]) dur[i] += dur[c];
+    }
+
+    // One pass down for depths and totals per name (nested occurrences of the same name count once) ...
+    const depth = new Uint16Array(n), self = new Float64Array(n), over = [], links = [], deep = [];
+    const aDur = new Float64Array(nn), aSelf = new Float64Array(nn), aCalls = new Float64Array(nn), aNum = new Uint32Array(nn), until = new Uint32Array(nn);
+    let maxDepth = 0, sorted = true, top = 0;
+    for (let i = 0, stop = 0; i < n; i++) {
+      const p = parent[i], k = name[i], nx = end[i];
+      let d = 0;
+      if (p >= 0) { d = depth[i] = depth[p] + 1; if (nx < end[p] && dur[nx] > dur[i]) sorted = false; }
+      else { deep.push(0); if (dur[i] > top) top = dur[i]; }
+      if (d > deep[deep.length - 1]) { deep[deep.length - 1] = d; if (d > maxDepth) maxDepth = d; }
+      if (p >= 0 && nx === i + 1 && rootOf[k] >= 0) { links.push(i); continue; }
+      aNum[k]++;
+      if (i >= until[k]) { aDur[k] += dur[i]; aCalls[k] += calls[i]; until[k] = nx; }
+    }
+    // ... and one up for the time not covered by children
+    for (let i = n - 1; i >= 0; i--) {
+      const p = parent[i], own = self[i] + dur[i];
+      if (p >= 0) self[p] -= dur[i];
+      if (own < 0) { over.push([i, dur[i] - own]); self[i] = 0; } else self[i] = own;
+    }
+    for (const i of links) self[i] = 0;
+    for (let i = 0; i < n; i++) aSelf[name[i]] += self[i];
+
+    // The duration in ms is cut to whole milliseconds, so use the exact power of ten if it fits (10000 per ms on Windows)
+    const total = meta[DUR] || top || 1, ms = meta[MS], exact = ms ? 10 ** Math.floor(Math.log10(total / ms) + 1e-9) : 1e4;
+    const perMs = !ms || total / (ms + 1) < exact ? exact : total / ms;
+    return {type: meta[TYPE], total, us: 1000 / perMs, threads, n, names, name, parent, end, depth, dur, calls, start, self,
+      over, links, deep, rootOf, maxDepth, sorted, aDur, aSelf, aCalls, aNum};
+  }
+
+  // ports lead to other workers that each parse one part; lost rejects if one of them dies
+  async function load(file, progress, ports = [], lost) {
+    const k = ports.length + 1, cut = i => Math.round(file.size * i / k), seen = new Float64Array(k);
+    const tick = (i, v) => { seen[i] = v; progress(seen.reduce((a, b) => a + b) / k); };
+    let parts = null;
+    if (k > 1) {
+      const first = parsePart(file, 0, cut(1), v => tick(0, v)).catch(() => null);
+      const rest = ports.map((port, i) => new Promise(ok => {
+        port.onmessage = e => typeof e.data === 'number' ? tick(i + 1, e.data) : ok(e.data);
+        port.postMessage({file, from: cut(i + 1), to: cut(i + 2)});
+      }));
+      parts = await Promise.race([Promise.all([first, ...rest]), lost]).catch(() => null);
+      await first;
+    }
+    if (!parts || parts.includes(null)) parts = [await parsePart(file, 0, file.size, progress)];
+    return finish(merge(parts));
+  }
+
+  return {load, parsePart, merge, finish};
+}
+
+/* ---------- State ---------- */
+const $ = id => document.getElementById(id), RH = 22, HEAD = 26, MAX_H = 1e7;
+const PAL = {
+  light: ['oklch(.86 .08 245)', 'oklch(.92 .08 85)', 'oklch(.8 .11 325)', 'oklch(.9 .12 152)', 'oklch(.78 .13 24)', 'oklch(.91 .09 182)', 'oklch(.87 .16 112)', 'oklch(.76 .11 262)', 'oklch(.86 .1 355)', 'oklch(.72 .12 290)', 'oklch(.91 0 0)'],
+  dark: ['oklch(.46 .09 238)', 'oklch(.51 .08 78)', 'oklch(.38 .13 325)', 'oklch(.51 .1 152)', 'oklch(.4 .13 24)', 'oklch(.53 .09 200)', 'oklch(.45 .1 112)', 'oklch(.37 .13 262)', 'oklch(.48 .14 355)', 'oklch(.36 .15 290)', 'oklch(.35 0 0)']
+};
+let D = null, view = 'tree', terms = [], hit = null, hits = 0, sel = -1, revealed = -1, ver = 0, pal, ink, back, muted, band, grid1, indent = 10;
+const T = {open: null, openF: null, flags: null, vis: null, n: 0, key: 'dur', dir: -1, zoom: 1, top: 0, keys: null, pend: null};
+const L = {open: new Map(), vis: null, n: 0, key: 'self', dir: -1, top: 0, max: 1};
+const F = {x0: 0, x1: 1, tops: [], stub: new Map(), graft: new Map(), over: new Map(), lanes: null, rows: 1, span: null, top: 0, min: 1e-12, thread: new Set()};
+
+const isLeaf = i => D.end[i] === i + 1;
+const linkOf = i => isLeaf(i) && D.parent[i] >= 0 ? D.rootOf[D.name[i]] : -1;
+const num = x => Math.round(x).toLocaleString('en-US');
+const sig = x => x.toFixed(x >= 99.95 ? 0 : x >= 9.995 ? 1 : 2);
+function time(d) {
+  const u = d * D.us;
+  return !u ? '0' : u >= 999500 ? sig(u / 1e6) + ' s' : u >= 999.5 ? sig(u / 1e3) + ' ms' : sig(u) + ' µs';
+}
+const pct = d => (100 * d / D.total).toFixed(100 * d >= 9.995 * D.total ? 1 : 2);
+const lower = () => D.lower || (D.lower = D.names.map(s => s.toLowerCase()));
+const label = k => D.names[k] || '(unnamed)';
+
+/* ---------- Loading ---------- */
+let workers = [], job = 0;
+const stop = () => { for (const w of workers) w.terminate(); workers = []; };
+const PART = 1 << 23, MAX_WORKERS = 8;
+const buffers = d => Object.values(d).filter(ArrayBuffer.isView).map(a => a.buffer);
+// A worker is either given a port, over which it parses parts, or the whole job plus the ports of its helpers
+const parserText = `const P=(${parserSource})(),buffers=${buffers};let fail;const lost=new Promise((_,no)=>fail=no);lost.catch(()=>{});
+const answer=(to,job)=>job(v=>to.postMessage(v)).then(d=>to.postMessage(d,d?buffers(d):[])).catch(()=>to.postMessage(null));
+onmessage=({data})=>{
+  if(!data)fail();
+  else if(data.port)data.port.onmessage=({data:{file,from,to}})=>answer(data.port,tick=>P.parsePart(file,from,to,tick));
+  else answer(self,tick=>P.load(data.file,tick,data.ports,lost));
+}`;
+
+function load(file) {
+  if (!file) return;
+  const id = ++job;
+  stop();
+  $('msg').hidden = true;
+  const prog = p => { if (id === job) $('prog').style.transform = `scaleX(${p})`; };
+  const done = d => {
+    if (id !== job) return;
+    stop();
+    prog(0);
+    if (d) show(d, file.name); else toast(`Couldn’t read ${file.name}`);
+  };
+  const inline = () => parserSource().load(file, prog).then(done, () => done(null));
+  prog(.02);
+  try {
+    const url = URL.createObjectURL(new Blob([parserText], {type: 'text/javascript'}));
+    const n = Math.min(navigator.hardwareConcurrency || 1, MAX_WORKERS, Math.ceil(file.size / PART)), ports = [];
+    const w = new Worker(url);
+    workers.push(w);
+    let alive = false;
+    w.onmessage = e => { alive = true; if (typeof e.data === 'number') return prog(e.data); URL.revokeObjectURL(url); done(e.data); };
+    w.onerror = () => { if (id !== job) return; stop(); alive ? done(null) : inline(); };
+    for (let i = 1; i < n; i++) {
+      const h = new Worker(url), {port1, port2} = new MessageChannel();
+      workers.push(h); ports.push(port1);
+      h.onerror = () => w.postMessage(null);
+      h.postMessage({port: port2}, [port2]);
+    }
+    w.postMessage({file, ports}, ports);
+  } catch { stop(); inline(); }
+}
+
+let toastT = 0;
+function toast(s) { $('msg').textContent = s; $('msg').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('msg').hidden = true, 4000); }
+
+function show(d, fileName) {
+  D = d;
+  D.lower = null;
+  sel = revealed = -1; terms = []; hit = null; $('q').value = ''; $('hits').value = '';
+  Object.assign(T, {open: new Uint8Array(D.n), openF: null, flags: null, key: 'dur', dir: -1, zoom: 1, top: 0, keys: null, pend: null});
+  Object.assign(L, {open: new Map(), vis: null, key: 'self', dir: -1, top: 0});
+  setupFlame();
+  const s = D.total * D.us / 1e6;
+  $('file').textContent = fileName;
+  $('dur').textContent = s >= 60 ? `${Math.floor(Math.round(s) / 60)}m ${Math.round(s) % 60}s` : time(D.total);
+  document.title = fileName + ' – HOI4 Profiler';
+  $('drop').hidden = true; $('find').hidden = false;
+  const nav = document.querySelector('nav'); nav.hidden = false;
+  nav.children[1].textContent = D.type === 1 ? 'Timeline' : 'Flame';
+  buildTree();
+  go(D.type === 1 ? 'flame' : 'tree');
+}
+
+/* ---------- Tree model ---------- */
+const VAL = {
+  dur: i => D.dur[i], self: i => D.self[i], calls: i => D.calls[i],
+  avg: i => D.calls[i] ? D.dur[i] / D.calls[i] : 0
+};
+// Sort key per node, as numbers
+function keys() {
+  if (T.keys) return T.keys;
+  const {n, dur, calls, name} = D;
+  if (T.key !== 'avg' && T.key !== 'name') return T.keys = D[T.key];
+  const k = T.keys = new Float64Array(n);
+  if (T.key === 'avg') { for (let i = 0; i < n; i++) k[i] = calls[i] ? dur[i] / calls[i] : 0; return k; }
+  const low = lower(), rank = new Uint32Array(low.length), ids = [...low.keys()].sort((a, b) => low[a] < low[b] ? -1 : low[a] > low[b] ? 1 : 0);
+  ids.forEach((id, j) => { rank[id] = j && low[id] === low[ids[j - 1]] ? rank[ids[j - 1]] : j; });
+  for (let i = 0; i < n; i++) k[i] = rank[name[i]];
+  return k;
+}
+// Writes the sorted children of i to out[at...] and returns how many there are
+function kids(i, out, at) {
+  const {end} = D, key = keys(), dir = T.dir, stop = i < 0 ? D.n : end[i];
+  let n = at;
+  for (let c = i + 1; c < stop; c = end[c]) out[n++] = c;
+  if (n - at > 32) out.subarray(at, n).sort((a, b) => dir * (key[a] - key[b]) || a - b);
+  else for (let x = at + 1; x < n; x++) {
+    const c = out[x], v = dir * key[c];
+    let y = x - 1;
+    for (; y >= at && dir * key[out[y]] > v; y--) out[y + 1] = out[y];
+    out[y + 1] = c;
+  }
+  return n - at;
+}
+function buildTree() {
+  const {end} = D, N = D.n, fl = T.flags, open = fl ? T.openF : T.open;
+  if (!T.vis || T.vis.length !== N) T.vis = new Uint32Array(N);
+  const vis = T.vis;
+  let n = 0;
+  if (T.key === 'dur' && T.dir < 0 && D.sorted) {
+    // File order is already right below the roots, so this is a single pass
+    const roots = new Uint32Array(D.deep.length);
+    kids(-1, roots, 0);
+    for (const root of roots) for (let i = root, stop = end[root], inside = 0; i < stop;) {
+      if (fl && i >= inside) {
+        if (!fl[i]) { i = end[i]; continue; }
+        if (fl[i] & 1) inside = end[i];
+      }
+      vis[n++] = i;
+      i = open[i] ? i + 1 : end[i];
+    }
+  } else {
+    // Depth first; the pending siblings of every level sit on one shared stack
+    const pend = T.pend || (T.pend = new Uint32Array(N)), from = [0], to = [kids(-1, pend, 0)], ins = [false];
+    for (let l = 0; l >= 0;) {
+      if (from[l] >= to[l]) { l--; continue; }
+      const c = pend[from[l]++], inside = ins[l] || (fl !== null && (fl[c] & 1) > 0);
+      if (fl && !inside && !fl[c]) continue;
+      vis[n++] = c;
+      if (open[c] && end[c] > c + 1) { const at = to[l++]; from[l] = at; to[l] = at + kids(c, pend, at); ins[l] = inside; }
+    }
+  }
+  T.n = n; ver++;
+}
+function rowOf(i) { const r = T.vis.indexOf(i); return r < T.n ? r : -1; }
+
+function toggle(i, all) {
+  const open = T.flags ? T.openF : T.open, to = open[i] ? 0 : 1;
+  if (all) open.fill(to, i, D.end[i]); else open[i] = to;
+  buildTree();
+}
+function reveal(i) {
+  const open = T.flags ? T.openF : T.open;
+  let changed = false;
+  for (let p = D.parent[i]; p >= 0; p = D.parent[p]) if (!open[p]) { open[p] = 1; changed = true; }
+  if (changed) buildTree();
+  let r = rowOf(i);
+  if (r < 0 && T.flags) { $('q').value = ''; search(); return reveal(i); }
+  if (r >= 0) into(r, Math.min(D.depth[i], PINS));
+  revealed = i;
+}
+
+/* ---------- List model ---------- */
+function buildList() {
+  const calls = D.aCalls, val = {dur: k => D.aDur[k], self: k => D.aSelf[k], calls: k => calls[k], avg: k => calls[k] ? D.aDur[k] / calls[k] : 0}[L.key];
+  const ids = [];
+  for (let k = 0; k < D.names.length; k++) if (D.aNum[k] && (!hit || hit[k])) ids.push(k);
+  const low = L.key === 'name' && lower();
+  ids.sort(low ? (a, b) => L.dir * (low[a] < low[b] ? -1 : low[a] > low[b] ? 1 : 0) : (a, b) => L.dir * (val(a) - val(b)) || a - b);
+  L.val = val; L.max = 0;
+  if (val) for (const k of ids) L.max = Math.max(L.max, val(k));
+  let n = ids.length;
+  for (const k of ids) if (L.open.has(k)) n += L.open.get(k).length;
+  const vis = L.vis = new Int32Array(n);
+  let j = 0;
+  for (const k of ids) {
+    vis[j++] = k;
+    const o = L.open.get(k);
+    if (o) for (let x = 0; x < o.length; x++) vis[j++] = -1 - o[x];
+  }
+  L.n = n; ver++;
+}
+function places(k) {
+  const o = [];
+  for (let i = 0; i < D.n; i++) if (D.name[i] === k && linkOf(i) < 0) o.push(i);
+  const key = L.key === 'name' ? 'dur' : L.key, v = VAL[key], dir = L.key === 'name' ? -1 : L.dir;
+  return o.sort((a, b) => dir * (v(a) - v(b)) || a - b);
+}
+function path(i) {
+  let s = '';
+  for (let p = D.parent[i], c = 0; p >= 0 && c < 24; p = D.parent[p], c++) s += (c ? ' ‹ ' : '') + label(D.name[p]);
+  return s;
+}
+
+/* ---------- Grid (tree + list) ---------- */
+const PINS = 6, grid = $('grid'), rowsEl = grid.querySelector('.rows'), pinsEl = grid.querySelector('.pins');
+let pool = [], pins = [], gridH = 0, trackW = 0, scrollK = 1, lastSet = -1;
+const M = () => view === 'list' ? L : T;
+
+const rowT = document.createElement('template');
+rowT.innerHTML = '<div class="row" role="row"><div class="trk"><i class="gd"></i><i class="bar"></i><div class="lab"><svg class="chv" viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5"/></svg><span class="nm"></span><span class="sub"></span></div></div><b class="c"></b><b class="c p"></b><b class="c"></b><b class="c k"></b><b class="c a"></b></div>';
+function makeRow(host) {
+  const el = rowT.content.firstChild.cloneNode(true), [gd, bar, lab] = el.firstChild.children, [chv, nm, sub] = lab.children;
+  host.append(el);
+  return Object.assign(el, {gd, bar, lab, chv, nm, sub, cs: [...el.children].slice(1), idx: -1, ver: -1});
+}
+
+function setName(el, k) {
+  const s = label(k);
+  el.classList.toggle('e', !D.names[k]);
+  if (!hit || !hit[k]) { el.textContent = s; return; }
+  const low = lower()[k], on = new Uint8Array(s.length);
+  if (low.length === s.length) for (const t of terms) for (let p = low.indexOf(t); p >= 0; p = low.indexOf(t, p + t.length)) on.fill(1, p, p + t.length);
+  el.textContent = '';
+  for (let a = 0, b; a < s.length; a = b) {
+    for (b = a; b < s.length && on[b] === on[a];) b++;
+    if (on[a]) { const m = document.createElement('mark'); m.textContent = s.slice(a, b); el.append(m); } else el.append(s.slice(a, b));
+  }
+}
+function setCells(r, d, self, calls) {
+  const c = r.cs;
+  c[0].textContent = time(d); c[1].textContent = pct(d); c[2].textContent = time(self);
+  c[3].textContent = num(calls); c[4].textContent = calls ? time(d / calls) : '–';
+  r.classList.toggle('lo', d < D.total * 1e-4);
+}
+function setBar(r, left, w, color) {
+  const max = trackW - left, cut = w > max;
+  r.bar.style.cssText = `left:${left}px;width:${cut ? max : Math.max(1, w)}px;background:var(--c${color})`;
+  r.bar.className = cut ? 'bar cut' : 'bar';
+}
+function fillTree(r, i) {
+  const d = D.depth[i], x = d * indent, leaf = isLeaf(i), link = linkOf(i) >= 0, open = (T.flags ? T.openF : T.open)[i];
+  r.gd.style.width = x + 'px';
+  setBar(r, x, D.dur[i] / D.total * trackW * T.zoom, leaf ? 10 : d % 10);
+  r.lab.style.paddingLeft = x + 2 + 'px';
+  r.chv.setAttribute('class', leaf && !link ? 'chv n' : link ? 'chv l' : open ? 'chv o' : 'chv');
+  r.chv.firstChild.setAttribute('d', link ? 'M5 11L11 5M6 5h5v5' : 'M6 3.5L10.5 8 6 12.5');
+  setName(r.nm, D.name[i]); r.sub.textContent = '';
+  setCells(r, D.dur[i], D.self[i], D.calls[i]);
+  r.classList.toggle('on', i === sel);
+  r.setAttribute('aria-level', d + 1);
+  if (leaf) r.removeAttribute('aria-expanded'); else r.setAttribute('aria-expanded', !!open);
+}
+function fillList(r, v) {
+  const place = v < 0, i = place ? -1 - v : v, jump = place || D.aNum[i] === 1;
+  const val = place ? VAL[L.key] : L.val;
+  r.gd.style.width = 0;
+  setBar(r, 0, val ? val(i) / L.max * trackW : 0, place ? 10 : 0);
+  r.bar.hidden = !val;
+  r.lab.style.paddingLeft = place ? '18px' : '2px';
+  r.chv.setAttribute('class', jump ? 'chv l' : L.open.has(i) ? 'chv o' : 'chv');
+  r.chv.firstChild.setAttribute('d', jump ? 'M5 11L11 5M6 5h5v5' : 'M6 3.5L10.5 8 6 12.5');
+  if (place) { r.nm.classList.remove('e'); r.nm.textContent = path(i) || label(D.name[i]); r.sub.textContent = ''; setCells(r, D.dur[i], D.self[i], D.calls[i]); }
+  else { setName(r.nm, i); r.sub.textContent = D.aNum[i] > 1 ? '×' + num(D.aNum[i]) : ''; setCells(r, D.aDur[i], D.aSelf[i], D.aCalls[i]); }
+  r.classList.toggle('on', place && i === sel);
+  r.setAttribute('aria-level', place ? 2 : 1);
+}
+
+function paintGrid() {
+  const m = M(), fill = view === 'list' ? fillList : fillTree, h = gridH - HEAD;
+  const total = m.n * RH, need = Math.ceil(h / RH) + 1;
+  while (pool.length < need) { pool.push(makeRow(rowsEl)); ver++; }
+  if (pool.length > need) { for (const r of pool.splice(need)) r.remove(); ver++; }
+
+  const max = Math.max(0, total - h), px = Math.min(total + HEAD, MAX_H);
+  scrollK = total + HEAD > MAX_H ? max / (MAX_H - gridH) : 1;
+  const ph = px + 'px';
+  if (grid.lastElementChild.style.height !== ph) grid.lastElementChild.style.height = ph;
+  m.top = Math.min(max, Math.max(0, m.top));
+  const st = m.top / scrollK;
+  if (Math.abs(grid.scrollTop - st) >= 1) grid.scrollTop = st;
+  lastSet = grid.scrollTop;
+
+  const first = Math.floor(m.top / RH);
+  for (let k = 0; k < need; k++) {
+    const idx = first + k, r = pool[idx % need];
+    if (idx >= m.n) { r.hidden = true; r.idx = -1; continue; }
+    if (r.idx !== idx || r.ver !== ver) { fill(r, m.vis[idx]); r.idx = idx; r.ver = ver; r.hidden = false; }
+    r.style.transform = `translateY(${Math.round(idx * RH - m.top)}px)`;
+  }
+
+  // Keep the parents of the first visible row on screen
+  let list = [];
+  if (m === T && m.top > 0) {
+    let k = 0, node = T.vis[first];
+    while (k < PINS && D.depth[node] > k && first + k + 1 < T.n) node = T.vis[first + ++k];
+    k = Math.min(k, D.depth[node]);
+    for (let p = D.parent[node]; k-- > 0; p = D.parent[p]) list.unshift(p);
+  }
+  while (pins.length < list.length) pins.push(makeRow(pinsEl));
+  while (pins.length > list.length) pins.pop().remove();
+  pinsEl.style.height = list.length * RH + 'px';
+  list.forEach((p, k) => {
+    const r = pins[k];
+    if (r.idx !== p || r.ver !== ver) { fillTree(r, p); r.idx = p; r.ver = ver; }
+    r.style.transform = `translateY(${k * RH}px)`;
+  });
+  zoomPill(T.zoom, m === T);
+}
+function into(r, above = 0) {
+  const m = M(), h = gridH - HEAD, y = r * RH;
+  if (y < m.top + above * RH || y + RH > m.top + h) m.top = y - Math.max(above * RH, h * .35);
+}
+function zoomPill(z, on) {
+  const b = $('zoom'), show = on && z > 1.005;
+  b.hidden = !show;
+  if (show) b.textContent = (z >= 100 ? num(z) : z >= 10 ? z.toFixed(0) : z.toFixed(1)) + '×';
+}
+
+grid.addEventListener('scroll', () => {
+  if (!D || grid.hidden || grid.scrollTop === lastSet) return;
+  M().top = grid.scrollTop * scrollK; paint();
+}, {passive: true});
+grid.addEventListener('wheel', e => {
+  if (!D) return;
+  if (e.shiftKey || e.ctrlKey) {
+    e.preventDefault();
+    if (view === 'tree') { T.zoom = Math.min(1e9, Math.max(1, T.zoom * Math.exp(-wheel(e) / 250))); ver++; paint(); }
+  } else if (scrollK > 1) { e.preventDefault(); M().top += wheel(e); paint(); }
+}, {passive: false});
+const wheel = e => (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1);
+
+grid.addEventListener('mousedown', e => { if (e.shiftKey || e.detail > 1) e.preventDefault(); });
+grid.addEventListener('click', e => {
+  const h = e.target.closest('.head [data-k]');
+  if (h) return sortBy(h.dataset.k);
+  const r = e.target.closest('.row');
+  if (!r || !D) return;
+  const s = getSelection();
+  if (!s.isCollapsed && rowsEl.contains(s.anchorNode)) return;
+  const pin = pins.indexOf(r);
+  if (view === 'list') return actList(L.vis[r.idx]);
+  const i = pin >= 0 ? r.idx : T.vis[r.idx];
+  if (pin >= 0) T.top = (rowOf(i) - pin) * RH;
+  act(i, e);
+});
+function act(i, e) {
+  const link = linkOf(i);
+  sel = revealed = i; ver++;
+  if (e.shiftKey) { const z = D.dur[i] ? D.total / D.dur[i] : 1; T.zoom = T.zoom === z ? 1 : z; }
+  else if (link >= 0) { sel = link; reveal(link); }
+  else if (!isLeaf(i)) toggle(i, e.altKey);
+  paint();
+}
+function actList(v) {
+  if (v >= 0 && D.aNum[v] === 1) v = -1 - places(v)[0];
+  if (v < 0) { sel = -1 - v; return go('tree'); }
+  L.open.has(v) ? L.open.delete(v) : L.open.set(v, places(v));
+  buildList(); paint();
+}
+function sortBy(key) {
+  const m = M();
+  if (m.key === key) m.dir = -m.dir; else { m.key = key; m.dir = key === 'name' ? 1 : -1; }
+  if (m === T) { T.keys = null; buildTree(); } else { for (const k of L.open.keys()) L.open.set(k, places(k)); buildList(); }
+  m.top = 0; heads(); paint();
+}
+function heads() {
+  const m = M();
+  for (const b of grid.querySelectorAll('.head [data-k]')) {
+    if (b.dataset.k === m.key && !('alt' in b.dataset)) b.setAttribute('aria-sort', m.dir < 0 ? 'descending' : 'ascending'); else b.removeAttribute('aria-sort');
+  }
+}
+
+/* ---------- Flame / timeline ----------
+   type 0: children are laid side by side inside their parent, and each root is shown where it is referenced.
+   type 1: nodes are placed by their start time; roots and their direct children (threads) get a lane each. */
+const flame = $('flame'), cv = flame.querySelector('canvas'), cx = cv.getContext('2d');
+let R = {n: 0, x: new Float64Array(4096), w: new Float64Array(4096), a: new Float64Array(4096), b: new Float64Array(4096), row: new Int32Array(4096), id: new Int32Array(4096)};
+let flW = 0, flH = 0, anim = 0;
+const childSum = i => F.over.get(i) ?? D.dur[i] - D.self[i];
+
+function setupFlame() {
+  Object.assign(F, {x0: 0, x1: 1, tops: [], stub: new Map(), graft: new Map(), over: new Map(D.over), lanes: null, rows: 1, span: null, top: 0, min: 1e-12, thread: new Set(D.threads)});
+  flame.scrollTop = 0;
+  const roots = [];
+  for (let i = 0; i < D.n; i = D.end[i]) roots.push(i);
+
+  if (D.type === 1) {
+    let t0 = Infinity, t1 = 0, row = 0;
+    F.lanes = new Map();
+    for (const r of roots) {
+      const s = D.start ? D.start[r] : 0;
+      t0 = Math.min(t0, s); t1 = Math.max(t1, s + D.dur[r]);
+      F.lanes.set(r, row++);
+      for (let c = r + 1; c < D.end[r]; c = D.end[c]) {
+        F.lanes.set(c, row);
+        let deep = 1;
+        for (let j = c; j < D.end[c]; j++) if (D.depth[j] > deep) deep = D.depth[j];
+        row += deep;
+      }
+    }
+    F.span = [t0, Math.max(1, t1 - t0)]; F.tops = roots; F.rows = row;
+    F.top = 20; F.min = Math.min(1, 10 / F.span[1]);
+    return;
+  }
+
+  const rootAt = i => { while (D.parent[i] >= 0) i = D.parent[i]; return i; };
+  const best = new Map();
+  for (const i of D.links) { const r = linkOf(i); if (!best.has(r) || D.dur[i] > D.dur[best.get(r)]) best.set(r, i); }
+  for (const [r, s] of best) {
+    let t = rootAt(s);
+    while (t !== r && F.stub.has(t)) t = rootAt(F.stub.get(t));
+    if (t !== r) { F.stub.set(r, s); F.graft.set(s, r); }
+  }
+  let sum = 0;
+  for (const r of roots) if (!F.stub.has(r)) sum += D.dur[r];
+  const den = Math.max(D.total, sum);
+  let x = 0;
+  for (const r of roots) if (!F.stub.has(r)) { F.tops.push([r, x, x += D.dur[r] / den]); }
+  roots.forEach((r, j) => { F.rows = Math.max(F.rows, flameRow(r) + D.deep[j] + 1); });
+}
+function flameRow(i) {
+  if (F.lanes) { let p = i; while (D.depth[p] > 1) p = D.parent[p]; return F.lanes.get(p) + (p === i ? 0 : D.depth[i] - 1); }
+  let r = D.depth[i];
+  for (let t = i; ;) {
+    while (D.parent[t] >= 0) t = D.parent[t];
+    if (!F.stub.has(t)) return r;
+    t = F.stub.get(t); r += D.depth[t];
+  }
+}
+function startOf(i) { let s = 0; for (; i >= 0; i = D.parent[i]) s = Math.max(s, D.start ? D.start[i] : 0); return s; }
+function range(i) {
+  if (F.thread.has(i) && F.lanes) return [0, 1];
+  if (F.lanes) { const a = (startOf(i) - F.span[0]) / F.span[1]; return [a, a + D.dur[i] / F.span[1]]; }
+  const p = D.parent[i];
+  if (p < 0) { if (F.stub.has(i)) return range(F.stub.get(i)); const t = F.tops.find(t => t[0] === i); return [t[1], t[2]]; }
+  const [a, b] = range(p), u = (b - a) / (Math.max(D.dur[p], childSum(p)) || 1);
+  let x = a;
+  for (let c = p + 1; c < i; c = D.end[c]) x += D.dur[c] * u;
+  return [x, x + D.dur[i] * u];
+}
+
+const textW = new Map();
+function paintFlame() {
+  const dpr = devicePixelRatio || 1, W = flW, H = flH;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  }
+  flame.lastElementChild.style.height = F.rows * RH + F.top + 12 + 'px';
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.clearRect(0, 0, W, H);
+  cx.font = '12px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'; cx.textBaseline = 'middle';
+  const y0 = F.top - flame.scrollTop, k = W / (F.x1 - F.x0), X0 = F.x0, {dur, end, depth, name, start} = D, last = new Float64Array(F.rows + 1).fill(-9);
+  const rowLo = Math.floor(-y0 / RH), rowHi = Math.ceil((H - y0) / RH);
+  R.n = 0;
+  const ticks = [];
+  if (F.lanes) {
+    const span = F.span[1] * D.us, want = 100 / k * span, mag = 10 ** Math.floor(Math.log10(want)), step = mag * (want <= mag ? 1 : want <= 2 * mag ? 2 : want <= 5 * mag ? 5 : 10);
+    const dec = Math.max(0, 3 - Math.floor(Math.log10(step) + 1e-9));
+    cx.fillStyle = grid1;
+    for (let j = Math.ceil(X0 * span / step); j * step <= F.x1 * span; j++) {
+      const x = Math.round((j * step / span - X0) * k);
+      ticks.push([x, (j * step / 1000).toFixed(dec) + ' ms']); cx.fillRect(x, 0, 1, H);
+    }
+  }
+
+  const rect = (i, row, a, b) => {
+    if (row < rowLo || row > rowHi) return;
+    const x = (a - X0) * k, w = (b - a) * k;
+    if (R.n === R.x.length) for (const key of ['x', 'w', 'a', 'b', 'row', 'id']) { const o = R[key]; (R[key] = new o.constructor(o.length * 2)).set(o); }
+    const j = R.n++;
+    R.x[j] = x; R.w[j] = w; R.a[j] = a; R.b[j] = b; R.row[j] = row; R.id[j] = i;
+    const l = Math.max(x, 0), r = Math.min(x + w, W + 2), y = y0 + row * RH;
+    const lane = F.lanes && F.thread.has(i);
+    cx.globalAlpha = hit && !hit[name[i]] && !lane ? .3 : 1;
+    cx.fillStyle = lane ? band : pal[F.lanes ? depth[i] % 10 : end[i] === i + 1 && !F.graft.has(i) ? 10 : row % 10];
+    cx.fillRect(l, y, Math.max(F.lanes ? 1 : .5, r - l - (w > 3 ? 1 : 0)), RH - 1);
+    if (r - l > 26) {
+      const id = name[i], s = label(id), room = r - l - 9;
+      let tw = textW.get(s);
+      if (tw === undefined) textW.set(s, tw = cx.measureText(s).width);
+      cx.fillStyle = lane ? muted : ink;
+      cx.fillText(tw <= room ? s : s.slice(0, Math.max(1, Math.floor(s.length * room / tw) - 1)) + '…', l + 4, y + RH / 2, room + 4);
+    }
+    if (i === sel) { cx.globalAlpha = 1; cx.strokeStyle = ink; cx.lineWidth = 1.5; cx.strokeRect(l + .75, y + .75, Math.max(1, r - l - 2.5), RH - 2.5); }
+  };
+
+  const nest = (i, row, a, b) => {
+    rect(i, row, a, b);
+    const e = end[i];
+    if (i + 1 >= e) return;
+    const cs = childSum(i), u = (b - a) / (Math.max(dur[i], cs) || 1);
+    let x = a, seen = 0;
+    for (let c = i + 1; c < e; c = end[c]) {
+      const w = dur[c] * u, px = (x - X0) * k;
+      if (px >= W) break;
+      if (w * k < .6) {
+        if (!D.sorted) { x += w; continue; }
+        const l = Math.max(px, 0), r = Math.min(W, px + (cs - seen) * u * k);   // everything too small to draw
+        if (r - l > .5 && row + 1 >= rowLo && row < rowHi) { cx.globalAlpha = .55; cx.fillStyle = pal[10]; cx.fillRect(l, y0 + (row + 1) * RH, r - l, RH - 1); }
+        break;
+      }
+      if (px + w * k > 0) nest(F.graft.get(c) ?? c, row + 1, x, x + w);
+      x += w; seen += dur[c];
+    }
+  };
+  const place = (i, row, from) => {
+    const s = Math.max(from, start ? start[i] : 0), all = F.thread.has(i), a = all ? 0 : (s - F.span[0]) / F.span[1], b = all ? 1 : a + dur[i] / F.span[1], xa = (a - X0) * k, xb = (b - X0) * k;
+    if (depth[i] > 1) {
+      if (xb < 0 || xa > W || xb < last[row] + .5) return;
+      last[row] = xb;
+    }
+    if (xb >= 0 && xa <= W) rect(i, row, a, b);
+    for (let c = i + 1; c < end[i]; c = end[c]) place(c, F.lanes.get(c) ?? row + 1, s);
+  };
+  if (F.lanes) for (const r of F.tops) place(r, F.lanes.get(r), 0);
+  else for (const [r, a, b] of F.tops) if ((b - X0) * k > 0 && (a - X0) * k < W) nest(r, 0, a, b);
+  cx.globalAlpha = 1;
+  if (F.lanes) {
+    cx.fillStyle = back; cx.fillRect(0, 0, W, F.top);
+    cx.fillStyle = grid1; cx.fillRect(0, F.top - 1, W, 1);
+    for (const [x, s] of ticks) { cx.fillStyle = grid1; cx.fillRect(x, 0, 1, F.top); cx.fillStyle = muted; cx.fillText(s, x + 5, F.top / 2); }
+  }
+  zoomPill(1 / (F.x1 - F.x0), true);
+}
+function clampView(a, b) {
+  const w = Math.min(1, Math.max(F.min, b - a));
+  a = Math.max(0, Math.min(1 - w, (a + b - w) / 2));
+  return [a, a + w];
+}
+function flyTo(a, b) {
+  [a, b] = clampView(a, b);
+  cancelAnimationFrame(anim);
+  const a0 = F.x0, b0 = F.x1, t0 = performance.now(), T_ = matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 180;
+  untip();
+  const step = t => {
+    const q = T_ ? Math.min(1, Math.max(0, (t - t0) / T_)) : 1, s = 1 - (1 - q) ** 3;
+    F.x0 = a0 + (a - a0) * s; F.x1 = b0 + (b - b0) * s;
+    if (q === 1) { F.x0 = a; F.x1 = b; } else anim = requestAnimationFrame(step);
+    paintFlame();
+  };
+  step(t0);
+}
+function at(e) {
+  const box = cv.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top - F.top, row = y < 0 ? -1 : Math.floor((y + flame.scrollTop) / RH);
+  let best = -1, dist = 2;
+  for (let j = R.n - 1; j >= 0; j--) if (R.row[j] === row) {
+    const d = Math.max(R.x[j] - x, x - R.x[j] - R.w[j], 0);
+    if (d < dist) { dist = d; best = j; if (!d) break; }
+  }
+  return best;
+}
+const tip = $('tip'), hov = $('hov');
+function untip() { tip.hidden = hov.hidden = true; }
+function tipAt(e, j) {
+  if (j < 0) return untip();
+  const i = R.id[j], x = Math.max(0, R.x[j]), r = Math.min(flW, R.x[j] + R.w[j]);
+  hov.hidden = false;
+  hov.style.cssText = `width:${Math.max(3, r - x)}px;height:${RH}px;transform:translate(${x - .5}px,${R.row[j] * RH + F.top - flame.scrollTop - .5}px)`;
+  if (tip.hidden || tip.i !== i) {
+    tip.i = i; tip.textContent = ''; tip.hidden = false;
+    const b = document.createElement('b'), dl = document.createElement('dl');
+    b.textContent = label(D.name[i]);
+    for (const [k, v] of [['Time', `${time(D.dur[i])} · ${pct(D.dur[i])}%`], ['Self', time(D.self[i])], ['Calls', num(D.calls[i])], ['Avg', D.calls[i] ? time(D.dur[i] / D.calls[i]) : '–']]) {
+      const t = document.createElement('dt'), d = document.createElement('dd');
+      t.textContent = k; d.textContent = v; dl.append(t, d);
+    }
+    tip.append(b, dl);
+  }
+  const m = $('grid').parentElement.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  let tx = e.clientX - m.left + 14, ty = e.clientY - m.top + 16;
+  if (tx + w > m.width - 8) tx = Math.max(4, tx - w - 24);
+  if (ty + h > m.height - 8) ty = Math.max(4, ty - h - 28);
+  tip.style.transform = `translate(${tx}px,${ty}px)`;
+}
+
+let drag = null;
+cv.style.touchAction = 'pan-y';
+cv.addEventListener('pointerdown', e => { if (e.button === 0) drag = {x: e.clientX, y: e.clientY, x0: F.x0, x1: F.x1, top: flame.scrollTop, moved: false}; });
+addEventListener('pointermove', e => {
+  if (view !== 'flame' || !D) return;
+  if (!drag) { if (e.target === cv && e.pointerType !== 'touch') tipAt(e, at(e)); else untip(); return; }
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  if (!drag.moved) { drag.moved = true; cancelAnimationFrame(anim); untip(); cv.style.cursor = 'grabbing'; }
+  const s = dx * (drag.x1 - drag.x0) / flW;
+  [F.x0, F.x1] = clampView(drag.x0 - s, drag.x1 - s);
+  if (e.pointerType !== 'touch') flame.scrollTop = drag.top - dy;
+  paint();
+});
+addEventListener('pointerup', e => {
+  const d = drag; drag = null; cv.style.cursor = '';
+  if (!d || d.moved || e.target !== cv) return;
+  const j = at(e);
+  if (j < 0) return flyTo(0, 1);
+  sel = R.id[j]; flyTo(R.a[j], R.b[j]);
+});
+addEventListener('pointercancel', () => { drag = null; cv.style.cursor = ''; });
+flame.addEventListener('scroll', () => { if (view === 'flame' && D) { untip(); paint(); } }, {passive: true});
+flame.addEventListener('wheel', e => {
+  if (!D) return;
+  const w = F.x1 - F.x0;
+  if (e.shiftKey || e.ctrlKey) {
+    e.preventDefault(); cancelAnimationFrame(anim);
+    const f = (e.clientX - cv.getBoundingClientRect().left) / flW, nw = Math.min(1, w * Math.exp(wheel(e) / 250)), p = F.x0 + f * w;
+    [F.x0, F.x1] = clampView(p - f * nw, p + (1 - f) * nw);
+  } else if (e.deltaX) {
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault();
+    const s = e.deltaX * w / flW;
+    [F.x0, F.x1] = clampView(F.x0 + s, F.x1 + s);
+  } else return;
+  untip(); paint();
+}, {passive: false});
+
+/* ---------- Search ---------- */
+function search() {
+  if (!D) return;
+  const next = $('q').value.toLowerCase().split(/\s+/).filter(Boolean), had = !!T.flags;
+  if (next.join(' ') === terms.join(' ')) return;
+  terms = next;
+  if (!terms.length) hit = T.flags = T.openF = null;
+  else {
+    const N = D.n, low = lower(), names = low.length;
+    hit = new Uint8Array(names);
+    for (let k = 0; k < names; k++) hit[k] = terms.every(t => low[k].includes(t)) ? 1 : 0;
+    const fl = T.flags = new Uint8Array(N), open = T.openF = new Uint8Array(N);
+    hits = 0;
+    for (let i = N - 1; i >= 0; i--) {
+      if (hit[D.name[i]]) { fl[i] |= 1; hits++; }
+      if (fl[i] && D.parent[i] >= 0) { fl[D.parent[i]] |= 2; open[D.parent[i]] = 1; }
+    }
+  }
+  T.top = L.top = 0; L.vis = null;
+  buildTree(); if (view === 'list') buildList(); count();
+  if (!terms.length && had && sel >= 0 && view === 'tree') reveal(sel);
+  paint();
+}
+function count() { $('hits').value = !hit ? '' : num(view === 'list' ? hit.reduce((n, h, k) => n + (h && D.aNum[k] ? 1 : 0), 0) : hits); }
+function step(dir) {
+  if (view !== 'tree' || !T.flags || !T.n) return;
+  let r = sel >= 0 ? rowOf(sel) : -1;
+  if (r < 0 && dir < 0) r = T.n;
+  for (let c = 0; c < T.n; c++) {
+    r = (r + dir + T.n) % T.n;
+    if (T.flags[T.vis[r]] & 1) { sel = revealed = T.vis[r]; ver++; into(r, Math.min(PINS, D.depth[sel])); paint(); return; }
+  }
+}
+
+/* ---------- Shell ---------- */
+let raf = 0;
+function paint() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (D) view === 'flame' ? paintFlame() : paintGrid(); }); }
+function go(v) {
+  view = v;
+  untip(); cancelAnimationFrame(anim);
+  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', b.dataset.v === v);
+  grid.hidden = v === 'flame'; flame.hidden = v !== 'flame';
+  $('expand').hidden = $('collapse').hidden = v !== 'tree';
+  lastSet = -1; ver++;
+  measure(); count();
+  if (v === 'flame') {
+    paintFlame();
+    if (sel >= 0) {
+      const [a, b] = range(sel), w = (b - a) / (F.x1 - F.x0) * flW;
+      if (w < 3 || b <= F.x0 || a >= F.x1) flyTo(a, b);
+      const y = flameRow(sel) * RH;
+      if (y < flame.scrollTop || y + RH > flame.scrollTop + flH - F.top) flame.scrollTop = y - flH / 2;
+    }
+  } else {
+    heads();
+    if (v === 'list' && !L.vis) buildList();
+    if (v === 'tree' && sel >= 0 && sel !== revealed) reveal(sel);
+    paintGrid();
+  }
+  (v === 'flame' ? flame : grid).focus({preventScroll: true});
+}
+function measure() {
+  if (view === 'flame') {
+    flW = flame.clientWidth; flH = flame.clientHeight; flame.firstElementChild.style.height = flH + 'px';
+  } else {
+    gridH = grid.clientHeight; grid.firstElementChild.style.height = gridH + 'px';
+    trackW = grid.querySelector('.head .trk').clientWidth;
+    if (D) { indent = Math.round(Math.min(10, Math.max(3, trackW * .5 / (D.maxDepth + 1)))); grid.style.setProperty('--ind', indent + 'px'); }
+    ver++;
+  }
+}
+function theme() {
+  const t = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
+  pal = PAL[t]; [ink, back, muted, band, grid1] = t === 'dark' ? ['#f5f5f7', '#17181b', '#9a9da6', '#24262c', '#2d2f35'] : ['#1b1c1f', '#fff', '#6a6d75', '#eff0f3', '#e3e4e8'];
+  pal.forEach((c, i) => document.documentElement.style.setProperty('--c' + i, c));
+  paint();
+}
+
+const resize = new ResizeObserver(() => { if (D) { measure(); paint(); } });
+resize.observe(document.querySelector('main'));
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', theme);
+new MutationObserver(theme).observe(document.documentElement, {attributeFilter: ['data-theme']});
+theme();
+
+[1, .82, .5, .3].forEach((w, i) => { const b = document.createElement('i'); b.style.cssText = `background:var(--c${i});margin-left:${i * 8}px;width:${w * 100 - i * 6}%`; $('drop').firstChild.append(b); });
+
+document.querySelector('nav').addEventListener('click', e => { const v = e.target.dataset.v; if (v && v !== view) go(v); });
+$('open').onclick = $('drop').onclick = () => $('pick').click();
+$('pick').onchange = e => { load(e.target.files[0]); e.target.value = ''; };
+$('zoom').onclick = () => resetZoom();
+$('expand').onclick = () => { (T.flags ? T.openF : T.open).fill(1); keepTop(); };
+$('collapse').onclick = () => { (T.flags ? T.openF : T.open).fill(0); keepTop(); };
+$('q').oninput = search;
+function keepTop() { T.top = 0; buildTree(); paint(); }
+function resetZoom() { if (view === 'flame') flyTo(0, 1); else { T.zoom = 1; ver++; paint(); } }
+
+let over = 0;
+addEventListener('dragenter', e => { e.preventDefault(); over++; document.body.classList.add('over'); });
+addEventListener('dragleave', () => { if (--over <= 0) { over = 0; document.body.classList.remove('over'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); over = 0; document.body.classList.remove('over'); load(e.dataTransfer.files[0]); });
+
+addEventListener('copy', e => {
+  if (!D || sel < 0 || !getSelection().isCollapsed || document.activeElement === $('q')) return;
+  e.clipboardData.setData('text/plain', D.names[D.name[sel]]); e.preventDefault();
+});
+addEventListener('keydown', e => {
+  if (!D) return;
+  const q = $('q'), typing = document.activeElement === q;
+  if ((e.key === 'f' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing)) { e.preventDefault(); q.focus(); q.select(); return; }
+  if (e.key === 'Escape') {
+    if (typing && q.value) { q.value = ''; search(); }
+    else if (typing) (view === 'flame' ? flame : grid).focus();
+    else if (!$('zoom').hidden) resetZoom();
+    else if (q.value) { q.value = ''; search(); }
+    return;
+  }
+  if (typing) {
+    if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); grid.focus({preventScroll: true}); if (view === 'tree') move(0); }
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey || document.activeElement?.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;
+  const page = Math.max(1, Math.floor((gridH - HEAD) / RH) - 2);
+  if (view === 'tree') {
+    const r = sel >= 0 ? rowOf(sel) : -1, open = T.flags ? T.openF : T.open;
+    switch (e.key) {
+      case 'ArrowDown': move(r + 1); break;
+      case 'ArrowUp': move(r - 1); break;
+      case 'PageDown': move(r + page); break;
+      case 'PageUp': move(r - page); break;
+      case 'Home': move(0); break;
+      case 'End': move(T.n - 1); break;
+      case 'ArrowRight': if (r >= 0 && !isLeaf(sel) && !open[sel]) { toggle(sel); paint(); } else move(r + 1); break;
+      case 'ArrowLeft': if (r >= 0 && !isLeaf(sel) && open[sel]) { toggle(sel); paint(); } else if (r >= 0 && D.parent[sel] >= 0) move(rowOf(D.parent[sel])); break;
+      case 'Enter': case ' ': if (r >= 0) act(sel, e); break;
+      default: return;
+    }
+  } else if (view === 'list') {
+    const d = {ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, Home: -L.n, End: L.n}[e.key];
+    if (!d) return;
+    L.top += d * RH; paint();
+  } else return;
+  e.preventDefault();
+});
+function move(r) {
+  if (!T.n) return;
+  r = Math.max(0, Math.min(T.n - 1, r));
+  sel = revealed = T.vis[r]; ver++;
+  const above = Math.min(PINS, D.depth[sel]) * RH, y = r * RH, h = gridH - HEAD;
+  if (y < T.top + above) T.top = y - above; else if (y + RH > T.top + h) T.top = y + RH - h;
+  paint();
+}
+</script>
+</body>
+</html>
